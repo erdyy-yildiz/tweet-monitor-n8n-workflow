@@ -1,0 +1,745 @@
+{
+  "name": "Midas Tweet Monitor",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -80,
+        0
+      ],
+      "id": "97e81eed-9c51-4c04-8311-0c10fc49cfdc",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "searchText": "@getmidas opsiyon",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.twitter",
+      "typeVersion": 2,
+      "position": [
+        128,
+        0
+      ],
+      "id": "96b5b15c-3223-440d-8662-268d3d509234",
+      "name": "Search Tweets",
+      "credentials": {
+        "twitterOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "X account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "compare": "selectedFields",
+        "fieldsToCompare": "tweet_id",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        560,
+        0
+      ],
+      "id": "0bcd84cd-c2a0-437b-b32d-bcfacbe607e5",
+      "name": "Remove Items Repeated Within Current Input"
+    },
+    {
+      "parameters": {
+        "operation": "removeItemsSeenInPreviousExecutions",
+        "dedupeValue": "tweet_id",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        336,
+        0
+      ],
+      "id": "38808567-3833-4858-8f89-a25e26fdf09e",
+      "name": "Remove Items Processed in Previous Executions"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a social media analyst for Midas, a Turkish fintech investment app.\n\nAnalyze the following tweet and return ONLY a valid JSON object, no explanation, no markdown, no extra text.\n\nTweet: {{ $json.text }}\nAuthor: @{{ $json.username }}\n\nReturn exactly this structure:\n{\n  \"intent\": \"request\" or \"complaint\" or \"compliment\" or \"neutral\",\n  \"sentiment\": \"positive\" or \"negative\" or \"neutral\",\n  \"summary\": \"one sentence summary in Turkish\",\n  \"topic\": \"opsiyon\" or \"vergi\" or \"other\"\n}\n\nRules:\n- intent \"request\" = user is asking for a feature or help\n- intent \"complaint\" = user is unhappy, critical, frustrated\n- intent \"compliment\" = user is happy, praising\n- intent \"neutral\" = informational, unclear",
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        768,
+        0
+      ],
+      "id": "d48af452-8d61-403f-aa7b-fe391b7e882d",
+      "name": "Basic LLM Chain"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "claude-sonnet-4-5-20250929",
+          "cachedResultName": "Claude Sonnet 4.5"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [
+        768,
+        208
+      ],
+      "id": "e01ebfd0-00eb-48cf-b741-801f4a9db184",
+      "name": "Anthropic Chat Model",
+      "credentials": {
+        "anthropicApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Anthropic account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = [];\nconst allItems = $input.all();\n\nfor (let i = 0; i < allItems.length; i++) {\n  const item = allItems[i];\n  \n  // Parse AI response\n  const raw = item.json.text;\n  const cleaned = raw.replace(/```json|```/g, \"\").trim();\n  const parsed = JSON.parse(cleaned);\n\n  // Get original tweet from Search Tweets node directly\n  const original = $('Search Tweets').all()[i].json;\n\n  items.push({\n    json: {\n      // Original tweet fields\n      tweet_id:            original.tweet_id,\n      text:                original.text,\n      username:            original.username,\n      tweet_url:           original.tweet_url,\n      created_at:          original.created_at,\n      in_reply_to_user_id: original.in_reply_to_user_id,\n      // AI fields\n      intent:              parsed.intent,\n      sentiment:           parsed.sentiment,\n      summary:             parsed.summary,\n      topic:               parsed.topic\n    }\n  });\n}\n\nreturn items;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        0
+      ],
+      "id": "15469257-f1d7-4987-951c-d302017d1582",
+      "name": "Intent parser"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "request",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "c221a71a-fb8b-4788-82c1-497ff09c3e89"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Request"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "82403e00-cb2e-4ff5-b408-143f811b052a",
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "complaint",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Complaint"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "17545a46-6fce-4684-9e77-ff132da6d7af",
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "compliment",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Compliment"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        1328,
+        -16
+      ],
+      "id": "c53dec37-bfa3-4917-b52e-1bfe4cda79fd",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "Midas Tweet Monitor Praise",
+          "cachedResultUrl": "YOUR_GOOGLE_SHEET_URL"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sayfa1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1SPKfZbs8xmV9FasMYGd7zH7WWNFna8gAS14Rmyk9n-M/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "tweet_id": "={{ $json.tweet_id }}",
+            "username": "={{ $json.username }}",
+            "tweet_url": "={{ $json.tweet_url }}",
+            "created_at": "={{ $json.created_at }}",
+            "intent": "={{ $json.intent }}",
+            "sentiment": "={{ $json.sentiment }}",
+            "summary": "={{ $json.summary }}",
+            "topic": "={{ $json.topic }}",
+            "in_reply_to_user_id": "={{ $json.in_reply_to_user_id }}"
+          },
+          "matchingColumns": [
+            "tweet_id"
+          ],
+          "schema": [
+            {
+              "id": "tweet_id",
+              "displayName": "tweet_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "username",
+              "displayName": "username",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "text",
+              "displayName": "text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "tweet_url",
+              "displayName": "tweet_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "intent",
+              "displayName": "intent",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "sentiment",
+              "displayName": "sentiment",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "summary",
+              "displayName": "summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "topic",
+              "displayName": "topic",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "in_reply_to_user_id",
+              "displayName": "in_reply_to_user_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1632,
+        192
+      ],
+      "id": "f380c8d3-07c1-4f8b-afaa-596997c85cef",
+      "name": "Positive tweets",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "Midas Tweet Monitor",
+          "cachedResultUrl": "YOUR_GOOGLE_SHEET_URL"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sayfa1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1p-PObeJYiLk-dTZ_HrqCeDJiKiODNH6BMRekA9zBWUw/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "username": "={{ $json.username }}",
+            "text": "={{ $json.text }}",
+            "tweet_url": "={{ $json.tweet_url }}",
+            "created_at": "={{ $json.created_at }}",
+            "intent": "={{ $json.intent }}",
+            "sentiment": "={{ $json.sentiment }}",
+            "summary": "={{ $json.summary }}",
+            "topic": "={{ $json.topic }}",
+            "in_reply_to_user_id": "={{ $json.in_reply_to_user_id }}",
+            "tweet_id": "={{ $json.tweet_id }}"
+          },
+          "matchingColumns": [
+            "tweet_id"
+          ],
+          "schema": [
+            {
+              "id": "tweet_id",
+              "displayName": "tweet_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "username",
+              "displayName": "username",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "text",
+              "displayName": "text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "tweet_url",
+              "displayName": "tweet_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "intent",
+              "displayName": "intent",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "sentiment",
+              "displayName": "sentiment",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "summary",
+              "displayName": "summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "topic",
+              "displayName": "topic",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "in_reply_to_user_id",
+              "displayName": "in_reply_to_user_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1632,
+        -192
+      ],
+      "id": "11de9c6a-a8d0-473f-bc47-f4018100813a",
+      "name": "Feature requests",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "YOUR_EMAIL@gmail.com",
+        "subject": "=🚨 Midas Kritik Geri Bildirim — @{{ $json.username }}",
+        "message": "=<div style=\"font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;\">    <div style=\"background: #ff4444; padding: 16px; border-radius: 8px 8px 0 0;\">     <h2 style=\"color: white; margin: 0;\">🚨 Kritik Geri Bildirim Alındı</h2>   </div>    <div style=\"background: #f9f9f9; padding: 20px; border: 1px solid #ddd;\">          <table style=\"width: 100%; border-collapse: collapse;\">       <tr>         <td style=\"padding: 8px; font-weight: bold; width: 140px;\">👤 Kullanıcı</td>         <td style=\"padding: 8px;\">@{{ $json.username }}</td>       </tr>       <tr style=\"background: #fff;\">         <td style=\"padding: 8px; font-weight: bold;\">📅 Tarih</td>         <td style=\"padding: 8px;\">{{ $json.created_at }}</td>       </tr>       <tr>         <td style=\"padding: 8px; font-weight: bold;\">🏷️ Konu</td>         <td style=\"padding: 8px;\">{{ $json.topic }}</td>       </tr>       <tr style=\"background: #fff;\">         <td style=\"padding: 8px; font-weight: bold;\">😤 Sentiment</td>         <td style=\"padding: 8px; color: #ff4444;\">{{ $json.sentiment }}</td>       </tr>     </table>      <div style=\"margin-top: 16px; padding: 12px; background: #fff3f3; border-left: 4px solid #ff4444; border-radius: 4px;\">       <strong>💬 Tweet:</strong><br><br>       {{ $json.text }}     </div>      <div style=\"margin-top: 16px; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 4px;\">       <strong>🤖 AI Özeti:</strong><br><br>       {{ $json.summary }}     </div>      <div style=\"margin-top: 16px;\">       <a href=\"{{ $json.tweet_url }}\"           style=\"background: #1DA1F2; color: white; padding: 10px 20px; text-decoration: none; border-radius: 4px;\">         🐦 Tweet'i Görüntüle       </a>     </div>    </div>    <div style=\"background: #eee; padding: 10px; text-align: center; font-size: 12px; color: #999; border-radius: 0 0 8px 8px;\">     Midas Tweet Monitor — n8n Otomatik Bildirim   </div>  </div>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1632,
+        0
+      ],
+      "id": "354ed5ae-7fb6-4088-ab67-4df0e573a10f",
+      "name": "Complaint & Critical Feedback",
+      "webhookId": "5f20e309-51ec-492d-b1c8-77d70bed80fd",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "pinData": {
+    "Schedule Trigger": [
+      {
+        "json": {
+          "timestamp": "2026-03-08T10:54:28.546+03:00",
+          "Readable date": "March 8th 2026, 10:54:28 am",
+          "Readable time": "10:54:28 am",
+          "Day of week": "Sunday",
+          "Year": "2026",
+          "Month": "March",
+          "Day of month": "08",
+          "Hour": "10",
+          "Minute": "54",
+          "Second": "28",
+          "Timezone": "Europe/Istanbul (UTC+03:00)"
+        },
+        "pairedItem": {
+          "item": 0
+        }
+      }
+    ],
+    "Search Tweets": [
+      {
+        "json": {
+          "tweet_id": "1001",
+          "text": "@getmidas opsiyon özelliği ne zaman gelecek? Çok bekliyoruz!",
+          "username": "user_ahmet",
+          "author_id": "111111",
+          "created_at": "2026-03-08T08:00:00Z",
+          "in_reply_to_user_id": null,
+          "tweet_url": "https://x.com/user_ahmet/status/1001"
+        }
+      },
+      {
+        "json": {
+          "tweet_id": "1002",
+          "text": "@getmidas vergi hesaplama özelliği gerçekten berbat, hiç çalışmıyor!",
+          "username": "user_mehmet",
+          "author_id": "222222",
+          "created_at": "2026-03-08T08:15:00Z",
+          "in_reply_to_user_id": null,
+          "tweet_url": "https://x.com/user_mehmet/status/1002"
+        }
+      },
+      {
+        "json": {
+          "tweet_id": "1003",
+          "text": "Midas uygulaması sayesinde opsiyon işlemlerimi çok kolay yapıyorum, harika!",
+          "username": "user_ayse",
+          "author_id": "333333",
+          "created_at": "2026-03-08T08:30:00Z",
+          "in_reply_to_user_id": null,
+          "tweet_url": "https://x.com/user_ayse/status/1003"
+        }
+      },
+      {
+        "json": {
+          "tweet_id": "1004",
+          "text": "@getmidas vergi raporu özelliği ekler misiniz? Muhasebecim istiyor.",
+          "username": "user_kemal",
+          "author_id": "444444",
+          "created_at": "2026-03-08T09:00:00Z",
+          "in_reply_to_user_id": null,
+          "tweet_url": "https://x.com/user_kemal/status/1004"
+        }
+      },
+      {
+        "json": {
+          "tweet_id": "1005",
+          "text": "@getmidas bu opsiyon arayüzü çok karmaşık, basitleştirin lütfen",
+          "username": "user_zeynep",
+          "author_id": "555555",
+          "created_at": "2026-03-08T09:30:00Z",
+          "in_reply_to_user_id": "getmidas_id",
+          "tweet_url": "https://x.com/user_zeynep/status/1005"
+        }
+      },
+      {
+        "json": {
+          "tweet_id": "1006",
+          "text": "Midas vergi özelliği süper, rakiplerden çok daha iyi!",
+          "username": "user_emre",
+          "author_id": "666666",
+          "created_at": "2026-03-08T10:00:00Z",
+          "in_reply_to_user_id": null,
+          "tweet_url": "https://x.com/user_emre/status/1006"
+        }
+      }
+    ]
+  },
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Search Tweets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Tweets": {
+      "main": [
+        [
+          {
+            "node": "Remove Items Processed in Previous Executions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove Items Processed in Previous Executions": {
+      "main": [
+        [
+          {
+            "node": "Remove Items Repeated Within Current Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove Items Repeated Within Current Input": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anthropic Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain": {
+      "main": [
+        [
+          {
+            "node": "Intent parser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Intent parser": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "Feature requests",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Complaint & Critical Feedback",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Positive tweets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "22bb0248-5c39-47a3-9c74-49c569dbe2f9",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "YOUR_INSTANCE_ID"
+  },
+  "id": "6XMrHb91OPxi2URd",
+  "tags": []
+}
